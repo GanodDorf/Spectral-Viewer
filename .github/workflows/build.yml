@@ -1,0 +1,17 @@
+name: My Build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: choco install nasm --no-progress -y && echo "C:\Program Files\NASM" >> $env:GITHUB_PATH
+      - run: cargo build --release --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spectral-viewer
+          path: target/release/spectral-viewer.exe
