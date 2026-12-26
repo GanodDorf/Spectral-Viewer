@@ -751,6 +751,10 @@ impl ViewerApp {
             }
         }
 
+        if self.texture.is_some() && self.pending_delete.is_none() {
+            response.context_menu(|ui| self.context_menu(ctx, ui));
+        }
+
         if let Some(texture) = &self.texture {
             let display_size = self.display_image_size() * self.zoom;
             let image_min = canvas.center() + self.pan - display_size * 0.5;
@@ -793,6 +797,105 @@ impl ViewerApp {
                 FontId::proportional(17.0),
                 Color32::from_gray(130),
             );
+        }
+    }
+
+    fn context_menu(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        ui.set_min_width(170.0);
+        if ui.button("Copy").clicked() {
+            self.copy_to_clipboard(ctx);
+            ui.close();
+        }
+        if ui.button("Copy Path").clicked() {
+            if let Some(path) = &self.current_path {
+                ctx.copy_text(path.display().to_string());
+            }
+            ui.close();
+        }
+        if ui.button(format!("Show in {}", platform::FILE_MANAGER_NAME)).clicked() {
+            self.show_in_folder();
+            ui.close();
+        }
+        #[cfg(windows)]
+        if ui.button("Set as Background").clicked() {
+            self.set_as_background();
+            ui.close();
+        }
+        ui.separator();
+        if ui.button("Rotate Right").clicked() {
+            self.rotate_clockwise();
+            ui.close();
+        }
+        if ui.button("Rotate Left").clicked() {
+            self.rotate_counterclockwise();
+            ui.close();
+        }
+        if ui.button("Flip H").clicked() {
+            self.transform.flip_horizontal = !self.transform.flip_horizontal;
+            ui.close();
+        }
+        if ui.button("Flip V").clicked() {
+            self.transform.flip_vertical = !self.transform.flip_vertical;
+            ui.close();
+        }
+        ui.separator();
+        if ui.button("Fit").clicked() {
+            self.fit_requested = true;
+            ui.close();
+        }
+        if ui.button("1:1").clicked() {
+            self.zoom = 1.0;
+            self.pan = Vec2::ZERO;
+            self.fit_requested = false;
+            ui.close();
+        }
+        if ui.button("Fullscreen").clicked() {
+            self.toggle_fullscreen(ctx);
+            ui.close();
+        }
+        ui.separator();
+        if ui.button("Delete").clicked() {
+            self.delete_current();
+            ui.close();
+        }
+    }
+
+    /// Saves the image as it is shown (rotated / flipped) and makes it the desktop wallpaper.
+    #[cfg(windows)]
+    fn set_as_background(&self) {
+        let Some(frame) = self.current_frame() else {
+            return;
+        };
+        let [width, height] = frame.image.size;
+        let pixels: Vec<u8> = frame
+            .image
+            .pixels
+            .iter()
+            .flat_map(|pixel| pixel.to_srgba_unmultiplied())
+            .collect();
+        let Some(buffer) = image::RgbaImage::from_raw(width as u32, height as u32, pixels) else {
+            return;
+        };
+        let mut picture = DynamicImage::ImageRgba8(buffer);
+        // Same order as on screen: rotate, then flip.
+        picture = match self.transform.quarter_turns % 4 {
+            1 => picture.rotate90(),
+            2 => picture.rotate180(),
+            3 => picture.rotate270(),
+            _ => picture,
+        };
+        if self.transform.flip_horizontal {
+            picture = picture.fliph();
+        }
+        if self.transform.flip_vertical {
+            picture = picture.flipv();
+        }
+        let Some(folder) = std::env::var_os("APPDATA") else {
+            return;
+        };
+        let target = PathBuf::from(folder).join("SpectralWallpaper.png");
+        if picture.to_rgb8().save(&target).is_ok() {
+            platform::set_wallpaper(&target);
         }
     }
 

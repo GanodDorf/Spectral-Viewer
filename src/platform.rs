@@ -30,6 +30,10 @@ pub const SELF_UPDATE_SUPPORTED: bool = cfg!(windows);
 /// Distro packages are updated by the package manager, so a copy installed under `/usr` stays
 /// quiet. `SPECTRAL_VIEWER_NO_UPDATE_CHECK=1` turns the check off anywhere.
 pub fn update_check_enabled() -> bool {
+    // Personal build: an official update would replace it and drop the right-click menu.
+    if cfg!(windows) {
+        return false;
+    }
     if std::env::var_os("SPECTRAL_VIEWER_NO_UPDATE_CHECK").is_some_and(|value| value != "0") {
         return false;
     }
@@ -41,6 +45,20 @@ pub fn update_check_enabled() -> bool {
         return !managed;
     }
     true
+}
+
+#[cfg(windows)]
+pub fn set_wallpaper(path: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn SystemParametersInfoW(action: u32, param: u32, data: *const u16, flags: u32) -> i32;
+    }
+
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SPI_SETDESKWALLPAPER, saved to the user profile and broadcast to other windows.
+    unsafe { SystemParametersInfoW(20, 0, wide.as_ptr(), 3) };
 }
 
 /// Open the platform file manager with `path` selected (or at least its folder open).
